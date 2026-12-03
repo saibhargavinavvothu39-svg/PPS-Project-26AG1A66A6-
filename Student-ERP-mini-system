@@ -1,0 +1,189 @@
+/* Student ERP Mini System - Programming for Problem Solving (C) */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+ 
+#define FILE_NAME "students.dat"
+#define SUBJECTS 3
+ 
+struct Student {
+    char  hallTicket[15];
+    char  name[40];
+    char  branch[20];
+    float marks[SUBJECTS];      /* PPS, Maths, Physics */
+    int   attended, held;       /* attendance */
+    float feeTotal, feePaid;    /* fee details */
+};
+ 
+const char *subjectName[SUBJECTS] = {"PPS", "Mathematics", "Physics"};
+ 
+/* ---------- helpers ---------- */
+void readLine(const char *prompt, char *buf, int size) {
+    printf("%s", prompt);
+    if (fgets(buf, size, stdin) == NULL) { buf[0] = '\0'; return; }
+    buf[strcspn(buf, "\n")] = '\0';
+}
+ 
+float readFloat(const char *prompt, float lo, float hi) {
+    char line[50]; float v;
+    while (1) {
+        readLine(prompt, line, sizeof line);
+        if (sscanf(line, "%f", &v) == 1 && v >= lo && v <= hi) return v;
+        printf("  Invalid input. Enter a value between %.0f and %.0f.\n", lo, hi);
+    }
+}
+ 
+float total(struct Student s) {
+    float t = 0; int i;
+    for (i = 0; i < SUBJECTS; i++) t += s.marks[i];
+    return t;
+}
+ 
+char grade(float pct) {
+    if (pct >= 90) return 'O';
+    if (pct >= 75) return 'A';
+    if (pct >= 60) return 'B';
+    if (pct >= 40) return 'C';
+    return 'F';
+}
+ 
+int passed(struct Student s) {
+    int i;
+    for (i = 0; i < SUBJECTS; i++) if (s.marks[i] < 40) return 0;
+    return 1;
+}
+ 
+/* ---------- file operations ---------- */
+int findStudent(const char *ht, struct Student *out, long *pos) {
+    FILE *fp = fopen(FILE_NAME, "rb");
+    struct Student s;
+    if (!fp) return 0;
+    while (fread(&s, sizeof s, 1, fp) == 1) {
+        if (strcmp(s.hallTicket, ht) == 0) {
+            if (out) *out = s;
+            if (pos) *pos = ftell(fp) - (long)sizeof s;
+            fclose(fp);
+            return 1;
+        }
+    }
+    fclose(fp);
+    return 0;
+}
+ 
+void addStudent(void) {
+    struct Student s; int i; char buf[60];
+    readLine("Hall Ticket No : ", s.hallTicket, sizeof s.hallTicket);
+    if (findStudent(s.hallTicket, NULL, NULL)) {
+        printf("  Error: Hall ticket already exists.\n"); return;
+    }
+    readLine("Name           : ", s.name, sizeof s.name);
+    readLine("Branch         : ", s.branch, sizeof s.branch);
+    for (i = 0; i < SUBJECTS; i++) {
+        sprintf(buf, "Marks in %-11s (0-100): ", subjectName[i]);
+        s.marks[i] = readFloat(buf, 0, 100);
+    }
+    s.held     = (int)readFloat("Classes held        : ", 0, 500);
+    s.attended = (int)readFloat("Classes attended    : ", 0, s.held);
+    s.feeTotal = readFloat("Total fee (Rs)      : ", 0, 1000000);
+    s.feePaid  = readFloat("Fee paid (Rs)       : ", 0, s.feeTotal);
+    FILE *fp = fopen(FILE_NAME, "ab");
+    if (!fp) { printf("  File error!\n"); return; }
+    fwrite(&s, sizeof s, 1, fp);
+    fclose(fp);
+    printf("  Student record added successfully.\n");
+}
+ 
+void viewAll(void) {
+    FILE *fp = fopen(FILE_NAME, "rb"); struct Student s; int n = 0;
+    if (!fp) { printf("  No records found.\n"); return; }
+    printf("\n%-12s %-24s %-9s %7s %6s %6s\n",
+           "Hall Ticket", "Name", "Branch", "Total", "Att%", "Grade");
+    printf("-----------------------------------------------------------------------\n");
+    while (fread(&s, sizeof s, 1, fp) == 1) {
+        float pct = total(s) / SUBJECTS;
+        float att = s.held ? 100.0f * s.attended / s.held : 0;
+        printf("%-12s %-24s %-9s %7.1f %5.1f%% %6c\n", s.hallTicket, s.name,
+               s.branch, total(s), att, passed(s) ? grade(pct) : 'F');
+        n++;
+    }
+    printf("-----------------------------------------------------------------------\n");
+    printf("Total students: %d\n", n);
+    fclose(fp);
+}
+ 
+void showReport(struct Student s) {
+    int i; float t = total(s), pct = t / SUBJECTS;
+    float att = s.held ? 100.0f * s.attended / s.held : 0;
+    printf("\n========== STUDENT REPORT ==========\n");
+    printf("Hall Ticket : %s\nName        : %s\nBranch      : %s\n",
+           s.hallTicket, s.name, s.branch);
+    for (i = 0; i < SUBJECTS; i++)
+        printf("  %-12s : %.1f\n", subjectName[i], s.marks[i]);
+    printf("Total       : %.1f / %d\nPercentage  : %.2f%%\n", t, SUBJECTS * 100, pct);
+    printf("Grade       : %c   Result: %s\n", passed(s) ? grade(pct) : 'F',
+           passed(s) ? "PASS" : "FAIL");
+    printf("Attendance  : %d/%d (%.1f%%) %s\n", s.attended, s.held, att,
+           att >= 75 ? "- Eligible" : "- SHORTAGE");
+    printf("Fee         : Paid Rs %.0f of Rs %.0f, Due Rs %.0f\n",
+           s.feePaid, s.feeTotal, s.feeTotal - s.feePaid);
+    printf("====================================\n");
+}
+ 
+void searchStudent(void) {
+    char ht[15]; struct Student s;
+    readLine("Enter Hall Ticket No: ", ht, sizeof ht);
+    if (findStudent(ht, &s, NULL)) showReport(s);
+    else printf("  Student not found.\n");
+}
+ 
+void updateMarks(void) {
+    char ht[15], buf[60]; struct Student s; long pos; int i;
+    readLine("Enter Hall Ticket No: ", ht, sizeof ht);
+    if (!findStudent(ht, &s, &pos)) { printf("  Student not found.\n"); return; }
+    for (i = 0; i < SUBJECTS; i++) {
+        sprintf(buf, "New marks in %-11s (0-100): ", subjectName[i]);
+        s.marks[i] = readFloat(buf, 0, 100);
+    }
+    FILE *fp = fopen(FILE_NAME, "r+b");
+    fseek(fp, pos, SEEK_SET);
+    fwrite(&s, sizeof s, 1, fp);
+    fclose(fp);
+    printf("  Marks updated successfully.\n");
+}
+ 
+void deleteStudent(void) {
+    char ht[15]; struct Student s; int found = 0;
+    readLine("Enter Hall Ticket No: ", ht, sizeof ht);
+    FILE *fp = fopen(FILE_NAME, "rb"), *tmp = fopen("temp.dat", "wb");
+    if (!fp || !tmp) { printf("  File error!\n"); return; }
+    while (fread(&s, sizeof s, 1, fp) == 1) {
+        if (strcmp(s.hallTicket, ht) == 0) found = 1;
+        else fwrite(&s, sizeof s, 1, tmp);
+    }
+    fclose(fp); fclose(tmp);
+    remove(FILE_NAME); rename("temp.dat", FILE_NAME);
+    printf(found ? "  Record deleted.\n" : "  Student not found.\n");
+}
+ 
+int main(void) {
+    char line[10]; int ch;
+    do {
+        printf("\n===== STUDENT ERP MINI SYSTEM =====\n");
+        printf(" 1. Add Student\n 2. View All Students\n 3. Search / Report Card\n");
+        printf(" 4. Update Marks\n 5. Delete Student\n 6. Exit\n");
+        readLine("Enter your choice: ", line, sizeof line);
+        ch = atoi(line);
+        switch (ch) {
+            case 1: addStudent();    break;
+            case 2: viewAll();       break;
+            case 3: searchStudent(); break;
+            case 4: updateMarks();   break;
+            case 5: deleteStudent(); break;
+            case 6: printf("Thank you. Exiting...\n"); break;
+            default: printf("  Invalid choice!\n");
+        }
+    } while (ch != 6);
+    return 0;
+}
+
+ 
